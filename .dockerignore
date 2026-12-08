@@ -55,3 +55,7 @@ db/*.db-journal
 download/
 examples/
 .zscripts/
+
+# Python
+**/__pycache__
+*.pyc

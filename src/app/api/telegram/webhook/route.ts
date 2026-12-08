@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import { createAutomationLog } from '@/lib/automation-log'
 import { ensureTelegramConfig, processTelegramUpdate } from '@/lib/telegram'
 
@@ -29,20 +29,29 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json().catch(() => ({}))
-    const result = await processTelegramUpdate(body)
-    return NextResponse.json({ ok: true, result })
-  } catch (error) {
-    console.error('Error processing Telegram webhook:', error)
-    await createAutomationLog({
-      source: 'telegram',
-      eventType: 'webhook.error',
-      status: 'error',
-      summary: 'Fallo procesando el webhook de Telegram',
-      payload: {
-        error: error instanceof Error ? error.message : 'unknown',
-      },
-    }).catch(() => undefined)
 
-    return NextResponse.json({ error: 'Error al procesar webhook' }, { status: 500 })
+    // Se responde de inmediato y se procesa despues: mejorar fotos tarda varios
+    // segundos y Telegram reintenta el envio si la respuesta se demora.
+    after(async () => {
+      try {
+        await processTelegramUpdate(body)
+      } catch (error) {
+        console.error('Error processing Telegram webhook:', error)
+        await createAutomationLog({
+          source: 'telegram',
+          eventType: 'webhook.error',
+          status: 'error',
+          summary: 'Fallo procesando el webhook de Telegram',
+          payload: {
+            error: error instanceof Error ? error.message : 'unknown',
+          },
+        }).catch(() => undefined)
+      }
+    })
+
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    console.error('Error receiving Telegram webhook:', error)
+    return NextResponse.json({ error: 'Error al recibir webhook' }, { status: 500 })
   }
 }

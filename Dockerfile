@@ -36,7 +36,9 @@ RUN bun run build
 FROM node:20-alpine AS runner
 
 # Install dependencies for runtime
-RUN apk add --no-cache openssl su-exec
+# python3 + OpenCV: procesador de fotos del bot de Telegram (tools/image-pipeline).
+# Se usan los paquetes de Alpine porque OpenCV no publica wheels para musl.
+RUN apk add --no-cache openssl su-exec python3 py3-numpy py3-pillow py3-opencv
 
 WORKDIR /app
 
@@ -57,6 +59,9 @@ COPY --from=builder /app/node_modules ./node_modules
 
 # Copy prisma schema for runtime db push
 COPY --from=builder /app/prisma ./prisma
+
+# Copy image pipeline (Python) used by the Telegram group bot
+COPY --from=builder /app/tools/image-pipeline ./tools/image-pipeline
 
 # Copy chat service
 COPY --from=builder /app/mini-services/chat-service ./mini-services/chat-service

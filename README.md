@@ -64,7 +64,55 @@ Al iniciar el contenedor:
 - se ejecuta `prisma db push`
 - se crea o actualiza la base SQLite en `/app/data/custom.db`
 - se levanta Next.js
+- la imagen incluye Python + OpenCV para el procesador de fotos del bot
 - se intenta levantar el mini servicio de chat en segundo plano
+
+## Bot de Telegram en grupo (subir, mejorar y aprobar fotos)
+
+El equipo envía fotos de obra a un grupo de Telegram. El bot las mejora
+automáticamente (endereza, ajusta luz y contraste, recorta para la web; sin IA
+generativa, ver `tools/image-pipeline/README.md`) y responde con una tarjeta
+"antes | después" y botones:
+
+- **✅ Publicar** / **❌ Descartar**: solo los aprobadores.
+- **🎨 Corregir color**, **↩️ Sin corrección**, **✨ Mejorar**: cambian la versión.
+- **📍 Elegir / Cambiar destino**: portada, proyecto nuevo o un proyecto existente.
+- **⭐ Usar como principal** / **🖼️ Usar en galería**: dentro de un proyecto.
+
+El texto de la foto define el destino:
+
+| Texto | Destino |
+|---|---|
+| `#portada` | Imagen de portada (hero) |
+| `Nombre del proyecto` | Galería de ese proyecto (`#principal` para la imagen principal) |
+| `#nuevo Título` (+ líneas de descripción) | Proyecto nuevo, creado como **borrador** |
+| (vacío) | Se elige con los botones |
+
+En un álbum basta con escribir el texto en la primera foto. Las decisiones
+también se pueden tomar en el panel (pestaña Solicitudes): la tarjeta del grupo
+se actualiza sola.
+
+### Configuración
+
+1. En @BotFather: `/setprivacy` → **Disable** para tu bot, o hazlo
+   **administrador** del grupo. Si no, el bot no ve las fotos. Si sigue sin
+   verlas, quítalo del grupo y vuelve a añadirlo.
+2. Añade el bot al grupo y escribe `/id`: responde el **Chat ID** del grupo y tu **User ID**.
+3. Panel admin → Telegram:
+   - activa el bot, pega el token y el webhook `https://TU_DOMINIO/api/telegram/webhook` con un secreto;
+   - **Chat IDs autorizados**: el ID del grupo (empieza por `-100`). Si también usas
+     el bot por chat privado, añade tu User ID: la lista se aplica a todos los chats;
+   - **Aprobadores del grupo**: User IDs que pueden Publicar o Descartar.
+     Si lo dejas vacío, cualquier usuario autorizado puede publicar;
+   - pulsa **Sincronizar webhook**. Es obligatorio tras esta actualización,
+     porque los botones necesitan que Telegram envíe `callback_query`.
+4. Consejo al equipo: enviar las fotos como **Archivo** (no como Foto) para que
+   Telegram no las comprima. Los bots solo pueden descargar archivos de hasta 20 MB.
+
+### Pruebas sin un bot real
+
+`tools/telegram-sim/` contiene un Telegram simulado y una prueba de punta a
+punta contra la app en marcha (ver su README).
 
 ## Desarrollo local
 

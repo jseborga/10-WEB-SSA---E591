@@ -58,6 +58,14 @@ Resultados medidos al crear el prototipo:
   18/18 corregidas, residuo máximo **0,4°**.
 - **Fotos ya rectas** (las 10 de `public/images`): ninguna se modifica.
 
+## Rendimiento medido
+
+Foto de 12 MP (4032×3024) dentro de la imagen Docker (Alpine, OpenCV 4.12):
+**~3,7–4,2 s y ~305 MB de RAM por foto**. Las fotos se reducen primero a 3000 px
+de lado mayor; el destino más grande mide 1920 px. El bot procesa como máximo
+2 fotos a la vez: ajústalo con `IMAGE_PIPELINE_CONCURRENCY` (usa `1` en
+servidores con 1–2 GB de RAM).
+
 ## Límites conocidos
 
 - **La corrección de color está desactivada a propósito.** En las pruebas, la

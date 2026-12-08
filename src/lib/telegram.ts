@@ -5,7 +5,8 @@ import { parseUrlList } from '@/lib/public-site'
 import { getSiteUrl } from '@/lib/seo'
 import { ensureSiteSettings } from '@/lib/site-settings'
 
-const TELEGRAM_API_BASE = 'https://api.telegram.org'
+// TELEGRAM_API_BASE solo se cambia para pruebas (servidor de Telegram simulado).
+export const TELEGRAM_API_BASE = process.env.TELEGRAM_API_BASE?.trim() || 'https://api.telegram.org'
 
 const MAIN_MENU_LABELS = {
   hero: 'Portada',
@@ -67,32 +68,43 @@ type TelegramDocument = {
   file_size?: number
 }
 
-type TelegramUser = {
+export type TelegramUser = {
   id: number
   username?: string
   first_name?: string
   last_name?: string
 }
 
-type TelegramChat = {
+export type TelegramChat = {
   id: number
+  type?: string
+  title?: string
 }
 
-type TelegramMessage = {
+export type TelegramMessage = {
   message_id: number
   chat?: TelegramChat
   from?: TelegramUser
   text?: string
   caption?: string
+  media_group_id?: string
   photo?: TelegramPhoto[]
   video?: TelegramVideo
   document?: TelegramDocument
 }
 
-type TelegramUpdate = {
+export type TelegramCallbackQuery = {
+  id: string
+  from: TelegramUser
+  message?: TelegramMessage
+  data?: string
+}
+
+export type TelegramUpdate = {
   update_id?: number
   message?: TelegramMessage
   edited_message?: TelegramMessage
+  callback_query?: TelegramCallbackQuery
 }
 
 type TelegramReplyKeyboard = {
@@ -137,6 +149,7 @@ export function getDefaultTelegramConfig() {
     webhookSecret: '',
     allowedUserIds: '',
     allowedChatIds: '',
+    approverUserIds: '',
     autoCreateReviews: true,
     autoApproveKnownUsers: false,
     defaultProjectCategory: 'telegram',
@@ -192,7 +205,7 @@ function mainMenuKeyboard() {
   )
 }
 
-function isAllowedValue(value: string, allowed: string[]) {
+export function isAllowedValue(value: string, allowed: string[]) {
   if (allowed.length === 0) {
     return true
   }
@@ -280,7 +293,7 @@ async function resetConversation(telegramUserId: string, chatId: string) {
   })
 }
 
-async function telegramApi<T>(botToken: string, method: string, body?: Record<string, unknown>) {
+export async function telegramApi<T>(botToken: string, method: string, body?: Record<string, unknown>) {
   const endpoint = `${TELEGRAM_API_BASE}/bot${botToken}/${method}`
   const response = await fetch(endpoint, {
     method: body ? 'POST' : 'GET',
@@ -339,7 +352,7 @@ async function downloadTelegramFile(botToken: string, fileId: string, fileNameHi
   }
 }
 
-function buildMediaJobs(message: TelegramMessage) {
+export function buildMediaJobs(message: TelegramMessage) {
   const jobs: Array<{ kind: 'image' | 'video'; fileId: string; fileNameHint: string; mimeType: string }> = []
   const largestPhoto = message.photo && message.photo.length > 0 ? message.photo[message.photo.length - 1] : null
 
@@ -380,7 +393,7 @@ function buildMediaJobs(message: TelegramMessage) {
   return jobs
 }
 
-async function createMediaAssetFromTelegram(
+export async function createMediaAssetFromTelegram(
   botToken: string,
   message: TelegramMessage,
   item: { kind: 'image' | 'video'; fileId: string; fileNameHint: string; mimeType: string },
@@ -503,7 +516,7 @@ function buildConversationStatusText(conversation: Awaited<ReturnType<typeof get
   ].join('\n')
 }
 
-async function findProjectByReference(value: string) {
+export async function findProjectByReference(value: string) {
   const trimmed = value.trim()
 
   if (!trimmed) {
@@ -1289,7 +1302,7 @@ async function handleConversationStep(
   return { handled: false as const }
 }
 
-function mergeMediaList(currentValue: string | null | undefined, newUrls: string[], position: 'prepend' | 'append') {
+export function mergeMediaList(currentValue: string | null | undefined, newUrls: string[], position: 'prepend' | 'append') {
   const current = parseUrlList(currentValue)
   const merged = position === 'prepend' ? [...newUrls, ...current] : [...current, ...newUrls]
   return JSON.stringify(Array.from(new Set(merged)))
@@ -1443,7 +1456,7 @@ export async function syncTelegramWebhook(configOverride?: Awaited<ReturnType<ty
 
   const payload: Record<string, unknown> = {
     url: config.webhookUrl,
-    allowed_updates: ['message', 'edited_message'],
+    allowed_updates: ['message', 'edited_message', 'callback_query'],
     drop_pending_updates: false,
   }
 
@@ -1568,7 +1581,23 @@ export async function processTelegramUpdate(rawUpdate: unknown) {
   }
 
   const update = (rawUpdate || {}) as TelegramUpdate
+
+  if (update.callback_query?.data?.startsWith('gp:')) {
+    const { handleGroupCallback } = await import('@/lib/telegram-group')
+    return handleGroupCallback(config, update.callback_query)
+  }
+
   const message = extractMessage(update)
+
+  // /id responde el ID del chat y del usuario para configurar las listas de acceso.
+  if (message?.chat?.id && message.from?.id && /^\/id(@\w+)?$/i.test((message.text || '').trim())) {
+    await sendTelegramMessage(
+      config.botToken,
+      String(message.chat.id),
+      `Chat ID: ${message.chat.id}\nTu user ID: ${message.from.id}`,
+    )
+    return { status: 'handled' as const }
+  }
 
   if (!message?.chat?.id || !message.from?.id) {
     await createAutomationLog({
@@ -1601,6 +1630,15 @@ export async function processTelegramUpdate(rawUpdate: unknown) {
     })
 
     return { status: 'rejected' as const, reason: 'not-allowed' }
+  }
+
+  const { isGroupChat, handleGroupMessage } = await import('@/lib/telegram-group')
+  if (isGroupChat(message)) {
+    // En grupos no se usan los flujos guiados por chat privado.
+    if (update.edited_message) {
+      return { status: 'ignored' as const, reason: 'edited-group-message' }
+    }
+    return handleGroupMessage(config, message)
   }
 
   const conversation = await getOrCreateConversation(userId, chatId)
@@ -1639,7 +1677,10 @@ export async function approveTelegramReview(reviewId: string, approvedBy: string
   const workflowType = String(payload.workflowType || '')
   let appliedEntity = { entityType: 'approval', entityId: review.id, summary: 'Revision aprobada' }
 
-  if (workflowType === 'hero') {
+  if (workflowType === 'group-photo') {
+    const { applyGroupPhotoApproval } = await import('@/lib/telegram-group')
+    appliedEntity = await applyGroupPhotoApproval(config, payload)
+  } else if (workflowType === 'hero') {
     appliedEntity = await applyHeroApproval({
       heroSlot: payload.heroSlot as 'primary' | 'secondary' | undefined,
       heroDevice: payload.heroDevice as 'desktop' | 'mobile' | 'both' | undefined,
@@ -1699,7 +1740,18 @@ export async function approveTelegramReview(reviewId: string, approvedBy: string
     payload: { reviewId: review.id },
   })
 
+  await syncGroupCard(review.id)
+
   return appliedEntity
+}
+
+async function syncGroupCard(reviewId: string) {
+  try {
+    const { syncGroupCardAfterDecision } = await import('@/lib/telegram-group')
+    await syncGroupCardAfterDecision(reviewId)
+  } catch (error) {
+    console.error('No se pudo actualizar la tarjeta del grupo de Telegram:', error)
+  }
 }
 
 export async function rejectTelegramReview(reviewId: string, approvedBy: string, reason?: string) {
@@ -1736,6 +1788,8 @@ export async function rejectTelegramReview(reviewId: string, approvedBy: string,
     summary: 'Revision rechazada',
     payload: { reason: reason || '' },
   })
+
+  await syncGroupCard(reviewId)
 
   return updated
 }

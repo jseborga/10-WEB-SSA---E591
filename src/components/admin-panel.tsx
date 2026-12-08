@@ -272,6 +272,7 @@ interface TelegramConfigType {
   webhookSecret: string
   allowedUserIds: string
   allowedChatIds: string
+  approverUserIds: string
   autoCreateReviews: boolean
   autoApproveKnownUsers: boolean
   defaultProjectCategory: string
@@ -1085,6 +1086,7 @@ const emptyTelegramForm: TelegramFormState = {
   webhookSecret: '',
   allowedUserIds: '',
   allowedChatIds: '',
+  approverUserIds: '',
   autoCreateReviews: true,
   autoApproveKnownUsers: false,
   defaultProjectCategory: 'telegram',
@@ -2299,6 +2301,7 @@ export function AdminPanel({ initialOpen = false, hideLauncher = false, fullPage
         webhookSecret: telegramData.webhookSecret || '',
         allowedUserIds: telegramData.allowedUserIds || '',
         allowedChatIds: telegramData.allowedChatIds || '',
+        approverUserIds: telegramData.approverUserIds || '',
         autoCreateReviews: telegramData.autoCreateReviews ?? true,
         autoApproveKnownUsers: telegramData.autoApproveKnownUsers ?? false,
         defaultProjectCategory: telegramData.defaultProjectCategory || 'telegram',
@@ -7144,6 +7147,12 @@ export function AdminPanel({ initialOpen = false, hideLauncher = false, fullPage
                           </div>
                         </div>
 
+                        <div>
+                          <label className="text-xs font-medium text-zinc-700 mb-1 block">Aprobadores del grupo (User IDs)</label>
+                          <Textarea value={telegramForm.approverUserIds} onChange={e => setTelegramForm({ ...telegramForm, approverUserIds: e.target.value })} rows={2} placeholder={'Quienes pueden pulsar Publicar o Descartar en el grupo\n123456789'} className="text-sm" />
+                          <p className="mt-1 text-xs text-zinc-500">Si lo dejas vacío, cualquier usuario autorizado del grupo puede publicar. Escribe /id en el grupo para ver los IDs.</p>
+                        </div>
+
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div>
                             <label className="text-xs font-medium text-zinc-700 mb-1 block">Categoria por defecto</label>
@@ -7259,6 +7268,12 @@ export function AdminPanel({ initialOpen = false, hideLauncher = false, fullPage
                             <label className="text-xs font-medium text-zinc-700 mb-1 block">Chat IDs autorizados</label>
                             <Textarea value={telegramForm.allowedChatIds} onChange={e => setTelegramForm({ ...telegramForm, allowedChatIds: e.target.value })} rows={3} placeholder={'Opcional\n-1001234567890'} className="text-sm" />
                           </div>
+                        </div>
+
+                        <div>
+                          <label className="text-xs font-medium text-zinc-700 mb-1 block">Aprobadores del grupo (User IDs)</label>
+                          <Textarea value={telegramForm.approverUserIds} onChange={e => setTelegramForm({ ...telegramForm, approverUserIds: e.target.value })} rows={2} placeholder={'Quienes pueden pulsar Publicar o Descartar en el grupo\n123456789'} className="text-sm" />
+                          <p className="mt-1 text-xs text-zinc-500">Si lo dejas vacío, cualquier usuario autorizado del grupo puede publicar. Escribe /id en el grupo para ver los IDs.</p>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

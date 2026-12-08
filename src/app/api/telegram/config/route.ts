@@ -40,6 +40,7 @@ export async function PUT(request: Request) {
         webhookSecret: body.webhookSecret ?? current.webhookSecret,
         allowedUserIds: body.allowedUserIds ?? current.allowedUserIds,
         allowedChatIds: body.allowedChatIds ?? current.allowedChatIds,
+        approverUserIds: body.approverUserIds ?? current.approverUserIds,
         autoCreateReviews: body.autoCreateReviews ?? current.autoCreateReviews,
         autoApproveKnownUsers: body.autoApproveKnownUsers ?? current.autoApproveKnownUsers,
         defaultProjectCategory: body.defaultProjectCategory ?? current.defaultProjectCategory,

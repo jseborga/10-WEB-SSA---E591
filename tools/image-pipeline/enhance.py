@@ -28,8 +28,13 @@ KEYSTONE_STRENGTH = 0.85 # se deja un poco de convergencia para que se vea natur
 MAX_SPREAD_DEG = 1.5     # si las verticales no coinciden entre si, no se confia en la medicion
 
 
-def load(path):
+MAX_WORKING_SIDE = 3000  # el destino mas grande mide 1920 px: 3000 deja margen para enderezar y recortar
+
+
+def load(path, max_side=None):
     img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    if max_side and max(img.size) > max_side:
+        img.thumbnail((max_side, max_side), Image.LANCZOS)  # menos memoria y tiempo
     return cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
 
 
@@ -193,11 +198,29 @@ def quality_checks(original):
     }
 
 
-def process(path, target, out_dir, fix_color=False):
+def build_preview(before, after, max_width=1280):
+    """Imagen 'antes | despues' para revisar en Telegram (JPEG, ancho limitado)."""
+    height = 640
+    panels = []
+    for im in (before, after):
+        w = max(1, int(im.shape[1] * height / im.shape[0]))
+        panels.append(cv2.resize(im, (w, height), interpolation=cv2.INTER_AREA))
+    sep = np.full((height, 8, 3), 255, np.uint8)
+    combo = np.hstack([panels[0], sep, panels[1]])
+    if combo.shape[1] > max_width:
+        combo = cv2.resize(combo, (max_width, int(height * max_width / combo.shape[1])),
+                           interpolation=cv2.INTER_AREA)
+    return combo
+
+
+def process(path, target, out_dir, fix_color=False, enhance=True, name=None, preview=False):
+    """Procesa una foto. enhance=False solo recorta/redimensiona (opcion 'sin correccion')."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    original = load(path)
-    report = {"file": str(path), "target": target, "checks": quality_checks(original), "warnings": []}
+    stem = name or f"{Path(path).stem}-{target}"
+    original = load(path, MAX_WORKING_SIDE)
+    report = {"file": str(path), "target": target, "checks": quality_checks(original), "warnings": [],
+              "mode": "mejorada" if enhance else "sin correccion"}
     c = report["checks"]
     if c["sharpness"] < 60:
         report["warnings"].append("posible foto movida o desenfocada")
@@ -206,14 +229,17 @@ def process(path, target, out_dir, fix_color=False):
     if c["brightness"] > 200:
         report["warnings"].append("foto muy clara / sobreexpuesta")
 
-    if fix_color:  # opcional: el revisor lo activa con un boton
-        img, report["white_balance"] = white_balance(original)
+    img = original
+    if enhance and fix_color:  # opcional: el revisor lo activa con un boton
+        img, report["white_balance"] = white_balance(img)
     else:
-        img, report["white_balance"] = original, {"note": "no aplicado (opcional)"}
-    img, report["exposure"] = exposure_contrast(img)
-    img, report["straighten"] = straighten(img)
+        report["white_balance"] = {"note": "no aplicado (opcional)"}
+    if enhance:
+        img, report["exposure"] = exposure_contrast(img)
+        img, report["straighten"] = straighten(img)
 
     outputs = {}
+    desktop = None
     for label, (tw, th) in TARGETS[target].items():
         crop = smart_crop(img, tw / th)
         ch, cw = crop.shape[:2]
@@ -222,12 +248,19 @@ def process(path, target, out_dir, fix_color=False):
                 f"{label}: resolucion insuficiente ({cw}x{ch} < {tw}x{th}); se publica sin ampliar")
             tw, th = cw, ch
         final = cv2.resize(crop, (tw, th), interpolation=cv2.INTER_AREA)
-        blur = cv2.GaussianBlur(final, (0, 0), 1.0)
-        final = cv2.addWeighted(final, 1.35, blur, -0.35, 0)  # nitidez suave (unsharp)
-        name = f"{Path(path).stem}-{target}-{label}.webp"
-        Image.fromarray(cv2.cvtColor(final, cv2.COLOR_BGR2RGB)).save(out_dir / name, "WEBP", quality=82, method=6)
-        outputs[label] = {"file": name, "size": [tw, th]}
+        if enhance:
+            blur = cv2.GaussianBlur(final, (0, 0), 1.0)
+            final = cv2.addWeighted(final, 1.35, blur, -0.35, 0)  # nitidez suave (unsharp)
+        file_name = f"{stem}-{label}.webp"
+        Image.fromarray(cv2.cvtColor(final, cv2.COLOR_BGR2RGB)).save(out_dir / file_name, "WEBP", quality=82, method=6)
+        outputs[label] = {"file": file_name, "size": [tw, th]}
+        if desktop is None:
+            desktop = final
     report["outputs"] = outputs
+    if preview:
+        preview_name = f"{stem}-preview.jpg"
+        cv2.imwrite(str(out_dir / preview_name), build_preview(original, desktop), [cv2.IMWRITE_JPEG_QUALITY, 85])
+        report["preview"] = preview_name
     return report, img
 
 
@@ -237,11 +270,17 @@ def main(argv=None):
     parser.add_argument("--target", choices=sorted(TARGETS), default="project",
                         help="destino en la web: define tamanos y proporciones")
     parser.add_argument("--out", default="out", help="carpeta de salida para los WebP")
+    parser.add_argument("--name", help="prefijo de los archivos de salida (por defecto: <foto>-<destino>)")
     parser.add_argument("--fix-color", action="store_true",
                         help="aplica correccion de color (desactivada por defecto: ver README)")
+    parser.add_argument("--no-enhance", action="store_true",
+                        help="sin correcciones: solo recorte por destino y WebP")
+    parser.add_argument("--preview", action="store_true",
+                        help="genera <nombre>-preview.jpg con 'antes | despues'")
     args = parser.parse_args(argv)
-    report, _ = process(args.source, args.target, args.out, fix_color=args.fix_color)
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    report, _ = process(args.source, args.target, args.out, fix_color=args.fix_color,
+                        enhance=not args.no_enhance, name=args.name, preview=args.preview)
+    print(json.dumps(report, ensure_ascii=False))
 
 
 if __name__ == "__main__":

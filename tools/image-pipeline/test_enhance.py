@@ -66,6 +66,28 @@ class ProcessTest(unittest.TestCase):
             # la muestra del repo (1344x768) no alcanza 1680x1050: debe avisar
             self.assertTrue(any("resolucion insuficiente" in w for w in report["warnings"]))
 
+    def test_cli_options_used_by_the_bot(self):
+        """El bot llama: --name <id> --preview y, segun boton, --fix-color o --no-enhance."""
+        import contextlib
+        import io
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                enhance.main([str(SAMPLE), "--target", "hero", "--out", tmp, "--name", "abc123", "--preview"])
+            report = json.loads(buf.getvalue())
+            self.assertEqual(report["outputs"]["desktop"]["file"], "abc123-desktop.webp")
+            self.assertEqual(report["outputs"]["mobile"]["file"], "abc123-mobile.webp")
+            self.assertEqual(report["preview"], "abc123-preview.jpg")
+            preview = cv2.imread(str(Path(tmp) / "abc123-preview.jpg"))
+            self.assertIsNotNone(preview)
+            self.assertLessEqual(preview.shape[1], 1280)
+
+            raw, _ = enhance.process(SAMPLE, "project", tmp, enhance=False, name="raw")
+            self.assertEqual(raw["mode"], "sin correccion")
+            self.assertNotIn("straighten", raw)
+
     def test_flags_dark_photo(self):
         with tempfile.TemporaryDirectory() as tmp:
             dark = (enhance.load(SAMPLE) * 0.2).astype(np.uint8)
