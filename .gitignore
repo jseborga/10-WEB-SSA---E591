@@ -60,3 +60,10 @@ examples/
 db/*.db
 db/*.db-journal
 data/uploads/
+
+# image pipeline (python)
+__pycache__/
+*.pyc
+.venv/
+tools/image-pipeline/out*/
+tools/image-pipeline/salida*/
